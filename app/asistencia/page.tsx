@@ -62,7 +62,6 @@ export default function RegistroHorario() {
             fecha: ahora.toLocaleDateString("es-CL"),
             hora: ahora.toLocaleTimeString("es-CL", { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
             lugar: lugar,
-            empleadoId: "Uwd0eSz7DPo"
         };
 
         try {

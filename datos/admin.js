@@ -1,39 +1,35 @@
-const URL_EMPLEADOS = "http://localhost:4000/empleados";
-const URL_GASTOS = "http://localhost:4000/gastos_almuerzo";
-const URL_ASISTENCIA = "http://localhost:4000/asistencia";
+import { obtenerEmpleados } from "./empleados";
+export { obtenerEmpleados };
+const URL_HORARIOS = "http://localhost:8083/horarios";
+const URL_ALMUERZOS = "http://localhost:8084/almuerzos";
 
-export async function obtenerEmpleados() {
-    const respuesta = await fetch(URL_EMPLEADOS);
-    if (!respuesta.ok) throw new Error("Error al obtener empleados.");
-    return await respuesta.json();
-}
-
-export async function obtenerEstadisticas(empleadoId) {
-    const resEmpleados = await fetch(URL_EMPLEADOS);
-    const resGastos = await fetch(URL_GASTOS);
-    const resAsistencia = await fetch(URL_ASISTENCIA);
-
-    const empleados = await resEmpleados.json();
-    const gastos = await resGastos.json();
-    const asistencia = await resAsistencia.json();
-
-    let gastosFiltrados = gastos;
-    let asistenciaFiltrada = asistencia;
-    let totalUsuarios = empleados.length;
-
-    if (empleadoId) {
-        gastosFiltrados = gastos.filter(gasto => gasto.empleadoId === empleadoId);
-        asistenciaFiltrada = asistencia.filter(asis => asis.empleadoId === empleadoId);
-        totalUsuarios = 1;
+export async function obtenerEstadisticas(empleadoId = "") {
+    const empleados = await obtenerEmpleados();
+    const seleccionados = empleadoId? empleados.filter(e => String(e.id) === String(empleadoId)): empleados;
+    let totalHoras = 0;
+    let totalGastos = 0;
+    for (const empleado of seleccionados) {
+        const respuestaHorarios = await fetch(`${URL_HORARIOS}?idEmpleado=${empleado.id}`);
+        const respuestaAlmuerzos = await fetch(`${URL_ALMUERZOS}?idEmpleado=${empleado.id}`);
+        if (!respuestaHorarios.ok || !respuestaAlmuerzos.ok) {
+            throw new Error("Error al obtener las estadísticas");
+        }
+        const horarios = await respuestaHorarios.json();
+        const almuerzos = await respuestaAlmuerzos.json();
+        for (const horario of horarios) {
+            if (horario.fechaHoraEntrada && horario.fechaHoraSalida) {
+                const entrada = new Date(horario.fechaHoraEntrada);
+                const salida = new Date(horario.fechaHoraSalida);
+                totalHoras += (salida - entrada) / 3600000;
+            }
+        }
+        for (const almuerzo of almuerzos) {
+            totalGastos += Number(almuerzo.costo);
+        }
     }
-
-    const totalGastos = gastosFiltrados.reduce((suma, gasto) => suma + Number(gasto.monto), 0);
-    const entradas = asistenciaFiltrada.filter(a => a.tipo === "Entrada").length;
-    const totalHoras = entradas * 8; 
-
     return {
-        totalUsuarios,
-        totalHoras,
-        totalGastos
+        totalUsuarios: seleccionados.length,
+        totalHoras: totalHoras,
+        totalGastos: totalGastos
     };
 }

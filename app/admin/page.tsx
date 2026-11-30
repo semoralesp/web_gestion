@@ -76,7 +76,7 @@ export default function VistaAdministrador() {
                             <div className="card h-100 shadow-sm border-0 rounded-4 p-3">
                                 <div className="card-body p-0">
                                     <span className="text-muted small d-block mb-1">Horas Totales</span>
-                                    <h3 className="fw-bold mb-0 text-success">{estadisticas.totalHoras}.00 h</h3>
+                                    <h3 className="fw-bold mb-0 text-success">{estadisticas.totalHoras.toFixed(2)} h</h3>
                                 </div>
                             </div>
                         </div>

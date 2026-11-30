@@ -1,11 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { useState, useEffect } from "react";
 
 export default function Barra() {
     const pathname = usePathname();
     const esVistaAdmin = pathname.startsWith("/admin") || pathname.startsWith("/empleados");
+    const router = useRouter();
+    const cerrarSesion = () => {sessionStorage.removeItem("usuario_actual");sessionStorage.removeItem("auth_basic");
+    router.replace("/login");};
 
     const clasesEnlace = (ruta: string) => {
         const activo = pathname === ruta;
@@ -13,6 +17,12 @@ export default function Barra() {
             activo ? "bg-white shadow-sm fw-bold" : "text-muted"
         }`;
     };
+    const [esAdmin, setEsAdmin] = useState(false);
+        useEffect(() => {
+    const usuario = sessionStorage.getItem("usuario_actual");
+        if (usuario) { const datos = JSON.parse(usuario);setEsAdmin(datos.admin === true);} 
+
+        else {setEsAdmin(false);}}, [pathname]);
 
     return (
         <header className="w-100 bg-white">
@@ -20,18 +30,16 @@ export default function Barra() {
                 <div className="d-flex justify-content-between align-items-center py-3 mx-auto" style={{ maxWidth: "1200px" }}>
                     
                     <div className="d-flex align-items-center gap-2">
-                        <div className="d-flex flex-column lh-1">
-                            <span className="fs-5" style={{ fontWeight: 900, letterSpacing: "-0.5px" }}>ELECTRO</span>
-                            <span className="fs-5" style={{ fontWeight: 900, letterSpacing: "-0.5px" }}>MECHANIC</span>
-                        </div>
-                    </div>
+                <img 
+                    src="/img/logo.png" 
+                    alt="Electro Mechanic" 
+                    style={{ height: "40px", width: "auto", objectFit: "contain" }} 
+                />
+            </div>
 
                     <div className="d-flex align-items-center gap-3">
-                        <div className="d-flex align-items-center gap-2 bg-light px-3 py-2 rounded-3 border-0">
-                            <span className="fw-semibold text-secondary small">Admin Prueba</span>
-                        </div>
-                        
-                        <button className="btn btn-white border px-3 py-2 d-flex align-items-center gap-2 rounded-3 shadow-sm text-secondary fw-semibold small">
+                        <button
+                            onClick={cerrarSesion}className="btn btn-white border px-3 py-2 d-flex align-items-center gap-2 rounded-3 shadow-sm text-secondary fw-semibold small">
                             Cerrar Sesión
                         </button>
                     </div>
@@ -54,9 +62,10 @@ export default function Barra() {
                             Órdenes de Trabajo
                         </Link>
                         
-                        <Link href="/admin" className={clasesEnlace("/admin")}>
-                            Admin Panel
+                        {esAdmin && (<Link href="/admin" className={clasesEnlace("/admin")}>
+                            Panel Admin
                         </Link>
+                        )}
                     </nav>
                 </div>
             </div>

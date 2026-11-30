@@ -1,8 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-
-const URL_TRABAJOS = "http://localhost:4000/trabajos";
+import { registrarTrabajoDatos, obtenerTrabajos, eliminarTrabajoDatos } from "@/datos/registro_trabajo";
 
 export default function RegistroTrabajo() {
     const [nombre, setNombre] = useState("");
@@ -11,12 +10,11 @@ export default function RegistroTrabajo() {
     const [mensaje, setMensaje] = useState("");
     const [trabajos, setTrabajos] = useState<any[]>([]);
     const [cargando, setCargando] = useState(true);
+    const [esAdmin, setEsAdmin] = useState(false);
 
     const cargarTrabajos = async () => {
         try {
-            const respuesta = await fetch(URL_TRABAJOS);
-            if (!respuesta.ok) throw new Error("Error al obtener trabajos");
-            const datos = await respuesta.json();
+            const datos = await obtenerTrabajos();
             setTrabajos(datos);
         } catch (error) {
             console.error(error);
@@ -27,6 +25,14 @@ export default function RegistroTrabajo() {
 
     useEffect(() => {
         cargarTrabajos();
+
+        const usuario = sessionStorage.getItem("usuario_actual");
+        if (usuario) {
+            const datos = JSON.parse(usuario);
+            setEsAdmin(datos.admin === true);
+        } else {
+            setEsAdmin(false);
+        }
     }, []);
 
     const registrarOrden = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -36,25 +42,14 @@ export default function RegistroTrabajo() {
             setMensaje("Debe completar todos los campos");
             return;
         }
-
-        const ahora = new Date();
         const nuevaOrden = {
             nombre: nombre,
             descripcion: descripcion,
-            estado: estado,
-            fecha: ahora.toLocaleDateString("es-CL"),
-            empleadoId: "Uwd0eSz7DPo"
+            estado: estado
         };
 
         try {
-            const respuesta = await fetch(URL_TRABAJOS, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(nuevaOrden)
-            });
-
-            if (!respuesta.ok) throw new Error("No se pudo registrar la orden");
-
+            await registrarTrabajoDatos(nuevaOrden);
             setMensaje("Orden de trabajo registrada correctamente");
             setNombre("");
             setDescripcion("");
@@ -63,6 +58,28 @@ export default function RegistroTrabajo() {
             setTimeout(() => setMensaje(""), 4000);
         } catch (error) {
             setMensaje("Error al registrar la orden");
+        }
+    };
+
+    const eliminarOrden = async (id: number | string, nombreTrabajo: string) => {
+        if (!id) {
+            setMensaje("Error: no se encontró el ID del trabajo");
+            return;
+        }
+
+        const confirmar = window.confirm(
+            `¿Seguro que deseas eliminar "${nombreTrabajo}"?`
+        );
+        if (!confirmar) return;
+
+        try {
+            await eliminarTrabajoDatos(id);
+            await cargarTrabajos();
+            setMensaje("Orden de trabajo eliminada correctamente");
+            setTimeout(() => setMensaje(""), 4000);
+        } catch (error) {
+            console.error(error);
+            setMensaje("Error al eliminar la orden");
         }
     };
 
@@ -140,11 +157,12 @@ export default function RegistroTrabajo() {
                                     <th>Nombre del Trabajo</th>
                                     <th>Descripción</th>
                                     <th>Estado</th>
+                                    {esAdmin && <th className="text-end">Acciones</th>}
                                 </tr>
                             </thead>
                             <tbody>
                                 {[...trabajos].reverse().map((t, index) => (
-                                    <tr key={index}>
+                                    <tr key={t.id ?? index}>
                                         <td>{t.fecha}</td>
                                         <td className="fw-semibold">{t.nombre}</td>
                                         <td className="text-muted small">{t.descripcion}</td>
@@ -153,6 +171,17 @@ export default function RegistroTrabajo() {
                                                 {t.estado}
                                             </span>
                                         </td>
+                                        {esAdmin && (
+                                            <td className="text-end">
+                                                <button
+                                                    type="button"
+                                                    className="btn btn-outline-danger btn-sm"
+                                                    onClick={() => eliminarOrden(t.id, t.nombre)}
+                                                >
+                                                    Eliminar
+                                                </button>
+                                            </td>
+                                        )}
                                     </tr>
                                 ))}
                             </tbody>

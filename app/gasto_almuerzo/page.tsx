@@ -1,9 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { registrarGastoAlmuerzo } from "@/datos/gastos_almuerzo";
-
-const URL_GASTOS = "http://localhost:4000/gastos_almuerzo";
+import { registrarGastoAlmuerzo, obtenerGastosAlmuerzo } from "@/datos/gastos_almuerzo";
 
 export default function GastoAlmuerzo() {
     const [nombre, setNombre] = useState("");
@@ -12,20 +10,10 @@ export default function GastoAlmuerzo() {
     const [mensaje, setMensaje] = useState("");
     const [gastos, setGastos] = useState<any[]>([]);
     const [cargando, setCargando] = useState(true);
-
     const cargarGastos = async () => {
-        try {
-            const respuesta = await fetch(URL_GASTOS);
-            if (!respuesta.ok) throw new Error("Error al obtener gastos");
-            const datos = await respuesta.json();
-            setGastos(datos);
-        } catch (error) {
-            console.error(error);
-        } finally {
-            setCargando(false);
-        }
+    try {
+        const datos = await obtenerGastosAlmuerzo();setGastos(datos);} catch (error) {console.error(error); } finally {setCargando(false);}
     };
-
     useEffect(() => {
         cargarGastos();
     }, []);
@@ -50,7 +38,6 @@ export default function GastoAlmuerzo() {
             nombre: nombre,
             monto: Number(monto),
             descripcion: descripcion,
-            empleadoId: "Uwd0eSz7DPo"
         };
 
         try {
@@ -66,11 +53,18 @@ export default function GastoAlmuerzo() {
         }
     };
 
-    const hoyStr = new Date().toLocaleDateString("es-CL");
+    const hoy = new Date();
+    const hoyStr = hoy.toLocaleDateString("es-CL");
+    const inicioSemana = new Date(hoy);inicioSemana.setDate(hoy.getDate() - ((hoy.getDay() + 6) % 7));inicioSemana.setHours(0, 0, 0, 0);
+    const inicioMes = new Date(hoy.getFullYear(), hoy.getMonth(), 1);
+    const convertirFecha = (fecha: string) => {const [dia, mes, anio] = fecha.split("-").map(Number);
+        return new Date(anio, mes - 1, dia);};
     const totalHoy = gastos.filter(g => g.fecha === hoyStr).reduce((sum, g) => sum + Number(g.monto), 0);
-    const totalMes = gastos.reduce((sum, g) => sum + Number(g.monto), 0);
+    const totalSemana = gastos.filter(g => convertirFecha(g.fecha) >= inicioSemana && convertirFecha(g.fecha) <= hoy).reduce((sum, g) => sum + Number(g.monto), 0);
+    const totalMes = gastos.filter(g => convertirFecha(g.fecha) >= inicioMes && convertirFecha(g.fecha) <= hoy).reduce((sum, g) => sum + Number(g.monto), 0);
+    const totalGastado = gastos.reduce((sum, g) => sum + Number(g.monto), 0);
     const totalRegistros = gastos.length;
-    const promedio = totalRegistros > 0 ? Math.round(totalMes / totalRegistros) : 0;
+    const promedio: number = totalRegistros > 0? Math.round(totalGastado / totalRegistros): 0;
 
     return (
         <main className="container my-4" style={{ maxWidth: "1000px" }}>
@@ -142,7 +136,7 @@ export default function GastoAlmuerzo() {
                     <div className="col-md-3">
                         <div className="p-3 rounded-3 border h-100" style={{ backgroundColor: "#f0fff4", borderColor: "#c6f6d5" }}>
                             <span className="text-muted small d-block mb-1">Esta Semana</span>
-                            <h4 className="fw-bold text-success mb-0">${totalHoy.toLocaleString('es-CL')}</h4>
+                            <h4 className="fw-bold text-success mb-0">${totalSemana.toLocaleString('es-CL')}</h4>
                         </div>
                     </div>
                     <div className="col-md-3">
@@ -161,7 +155,7 @@ export default function GastoAlmuerzo() {
 
                 <div className="p-4 rounded-4 text-center border" style={{ backgroundColor: "#f8f9fa" }}>
                     <span className="text-muted small d-block mb-1">Total Gastado</span>
-                    <h1 className="fw-bold mb-1" style={{ color: "#8a2be2" }}>${totalMes.toLocaleString('es-CL')}</h1>
+                    <h1 className="fw-bold mb-1" style={{ color: "#8a2be2" }}>${totalGastado.toLocaleString('es-CL')}</h1>
                     <span className="text-muted small">{totalRegistros} registros</span>
                 </div>
             </div>
