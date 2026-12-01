@@ -4,12 +4,9 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 
 type Empleado = {
-  id: string;
-  rut: string;
+  id: number;
   nombre: string;
-  apellido: string;
-  correo: string;
-  contrasena: string;
+  admin: boolean;
 };
 
 export default function Login() {
@@ -21,54 +18,61 @@ export default function Login() {
   const [ingresando, setIngresando] = useState(false);
 
   async function iniciarSesion(
-    event: React.FormEvent<HTMLFormElement>
-  ) {
-    event.preventDefault();
-    setMensaje("");
-    setIngresando(true);
+  event: React.FormEvent<HTMLFormElement>
+) {
+  event.preventDefault();
+  setMensaje("");
+  setIngresando(true);
 
-    try {
-      const respuesta = await fetch(
-        "http://localhost:4000/empleados"
-      );
-
-      if (!respuesta.ok) {
-        throw new Error("No se pudieron consultar los empleados.");
+  try {
+    const respuesta = await fetch(
+      "http://localhost:8081/auth/login",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          email: correo.trim(),
+          password: contrasena,
+        }),
       }
+    );
 
-      const empleados: Empleado[] = await respuesta.json();
-
-      const empleado = empleados.find(
-        (empleado) =>
-          empleado.correo.toLowerCase() === correo.trim().toLowerCase() &&
-          empleado.contrasena === contrasena
-      );
-
-      if (!empleado) {
-        setMensaje("Correo electrónico o contraseña incorrectos.");
-        return;
-      }
-
-      sessionStorage.setItem(
-        "usuario_actual",
-        JSON.stringify({
-          id: empleado.id,
-          rut: empleado.rut,
-          nombre: empleado.nombre,
-          apellido: empleado.apellido,
-          correo: empleado.correo,
-        })
-      );
-
-      router.push("/empleados");
-    } catch {
-      setMensaje(
-        "No se pudo iniciar sesión. Comprueba que la API esté funcionando."
-      );
-    } finally {
-      setIngresando(false);
+    if (!respuesta.ok) {
+      setMensaje("Correo electrónico o contraseña incorrectos, o error del servidor.");
+      return;
     }
+
+    const empleado: Empleado = await respuesta.json();
+
+    sessionStorage.setItem(
+    "auth_basic","Basic " + btoa(`${correo.trim()}:${contrasena}`)
+);
+    sessionStorage.setItem(
+      "usuario_actual",
+      JSON.stringify({
+        id: empleado.id,
+        nombre: empleado.nombre,
+        correo: correo.trim(),
+        admin: empleado.admin,
+      })
+    );
+
+    if (empleado.admin) {
+      router.push("/admin");
+    } else {
+      router.push("/asistencia");
+    }
+
+  } catch {
+    setMensaje(
+      "No se pudo conectar con el microservicio de login."
+    );
+  } finally {
+    setIngresando(false);
   }
+}
 
   return (
     <main className="container mt-5" style={{ maxWidth: "500px" }}>
@@ -105,14 +109,6 @@ export default function Login() {
           disabled={ingresando}
         >
           {ingresando ? "Ingresando..." : "Iniciar sesión"}
-        </button>
-
-        <button
-          type="button"
-          className="btn btn-secondary ms-2"
-          onClick={() => router.push("/")}
-        >
-          Volver
         </button>
       </form>
 
