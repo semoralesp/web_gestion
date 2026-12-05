@@ -1,28 +1,132 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import {registrarTrabajoDatos, obtenerTrabajos, eliminarTrabajoDatos, actualizarEstadoTrabajo} from "@/datos/registro_trabajo";
+import { useState, useEffect, useCallback } from "react";
+
+interface TrabajoItem {
+    id: number | string;
+    idEmpleado?: number | string;
+    fecha: string;
+    nombre: string;
+    descripcion: string;
+    estado: string;
+}
+
+const TRABAJO_API_URL =
+    process.env.NEXT_PUBLIC_TRABAJO_API_URL ?? "https://service-trabajo.onrender.com";
+
+function obtenerIdEmpleado(): string | null {
+    if (typeof window === "undefined") return null;
+    return (
+        window.sessionStorage.getItem("idEmpleado") ??
+        window.localStorage.getItem("idEmpleado") ??
+        window.sessionStorage.getItem("userId") ??
+        window.localStorage.getItem("userId")
+    );
+}
+
+function obtenerAuthHeader(): string | null {
+    if (typeof window === "undefined") return null;
+    return (
+        window.sessionStorage.getItem("autorizacionUsuario") ??
+        window.localStorage.getItem("autorizacionUsuario") ??
+        window.sessionStorage.getItem("autorizacionAdmin") ??
+        window.localStorage.getItem("autorizacionAdmin") ??
+        window.sessionStorage.getItem("auth_basic") ??
+        window.localStorage.getItem("auth_basic")
+    );
+}
+
+function construirHeaders(): HeadersInit {
+    const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+    };
+    const auth = obtenerAuthHeader();
+    if (auth) {
+        headers["Authorization"] = auth;
+    }
+    return headers;
+}
+
+function formatearFechaLocal(valor?: string | null): string {
+    if (!valor) return new Date().toLocaleDateString("es-CL");
+    if (valor.includes("T")) {
+        const [f] = valor.split("T");
+        const partes = f.split("-");
+        if (partes.length === 3) {
+            return `${partes[2].padStart(2, "0")}-${partes[1].padStart(2, "0")}-${partes[0]}`;
+        }
+    }
+    return valor;
+}
+
+function mapearTrabajo(raw: Record<string, unknown>, idx: number): TrabajoItem {
+    return {
+        id: (raw.id as number | string) ?? idx + 1,
+        idEmpleado: (raw.idEmpleado as number | string) ?? undefined,
+        fecha: formatearFechaLocal(raw.fecha ? String(raw.fecha) : undefined),
+        nombre: String(raw.nombreTrabajo ?? raw.nombre ?? ""),
+        descripcion: String(raw.descripcion ?? ""),
+        estado: String(raw.estado ?? "Pendiente"),
+    };
+}
 
 export default function RegistroTrabajo() {
     const [nombre, setNombre] = useState("");
     const [descripcion, setDescripcion] = useState("");
     const [estado, setEstado] = useState("Pendiente");
     const [mensaje, setMensaje] = useState("");
-    const [trabajos, setTrabajos] = useState<any[]>([]);
+    const [trabajos, setTrabajos] = useState<TrabajoItem[]>([]);
     const [cargando, setCargando] = useState(true);
     const [esAdmin, setEsAdmin] = useState(false);
     const [actualizandoEstado, setActualizandoEstado] = useState(false);
 
-    const cargarTrabajos = async () => {
+    const cargarTrabajos = useCallback(async () => {
         try {
-            const datos = await obtenerTrabajos();
-            setTrabajos(datos);
+            const usuarioRaw =
+                typeof window !== "undefined"
+                    ? window.sessionStorage.getItem("usuario_actual")
+                    : null;
+            const usuarioParsed = usuarioRaw ? JSON.parse(usuarioRaw) : null;
+            const adminFlag = usuarioParsed?.admin === true;
+            const idEmpleado = obtenerIdEmpleado();
+
+            const query =
+                !adminFlag && idEmpleado
+                    ? `?idEmpleado=${encodeURIComponent(idEmpleado)}`
+                    : "";
+
+            const res = await fetch(`${TRABAJO_API_URL}/trabajos${query}`, {
+                method: "GET",
+                headers: construirHeaders(),
+                cache: "no-store",
+            });
+
+            if (!res.ok) {
+                throw new Error(`HTTP ${res.status}`);
+            }
+
+            const data = await res.json();
+            const lista = Array.isArray(data) ? data : [];
+            const filtrados =
+                !adminFlag && idEmpleado
+                    ? lista.filter(
+                          (t: Record<string, unknown>) =>
+                              String(t.idEmpleado ?? "") === idEmpleado
+                      )
+                    : lista;
+
+            setTrabajos(
+                filtrados.map((item: Record<string, unknown>, idx: number) =>
+                    mapearTrabajo(item, idx)
+                )
+            );
         } catch (error) {
             console.error(error);
+            setMensaje("Error al cargar las órdenes de trabajo.");
         } finally {
             setCargando(false);
         }
-    };
+    }, []);
 
     useEffect(() => {
         cargarTrabajos();
@@ -34,7 +138,7 @@ export default function RegistroTrabajo() {
         } else {
             setEsAdmin(false);
         }
-    }, []);
+    }, [cargarTrabajos]);
 
     const registrarOrden = async (e: React.FormEvent<HTMLFormElement>) => {
         e.preventDefault();
@@ -43,14 +147,32 @@ export default function RegistroTrabajo() {
             setMensaje("Debe completar todos los campos");
             return;
         }
-        const nuevaOrden = {
-            nombre: nombre,
-            descripcion: descripcion,
-            estado: estado
+
+        const idEmpleado = obtenerIdEmpleado();
+        if (!idEmpleado) {
+            setMensaje("Error: no se encontró el ID del empleado en la sesión");
+            return;
+        }
+
+        const payload = {
+            idEmpleado: Number(idEmpleado),
+            nombreTrabajo: nombre.trim(),
+            nombre: nombre.trim(),
+            descripcion: descripcion.trim(),
+            estado,
         };
 
         try {
-            await registrarTrabajoDatos(nuevaOrden);
+            const res = await fetch(`${TRABAJO_API_URL}/trabajos`, {
+                method: "POST",
+                headers: construirHeaders(),
+                body: JSON.stringify(payload),
+            });
+
+            if (!res.ok) {
+                throw new Error(`HTTP ${res.status}`);
+            }
+
             setMensaje("Orden de trabajo registrada correctamente");
             setNombre("");
             setDescripcion("");
@@ -58,6 +180,7 @@ export default function RegistroTrabajo() {
             await cargarTrabajos();
             setTimeout(() => setMensaje(""), 4000);
         } catch (error) {
+            console.error(error);
             setMensaje("Error al registrar la orden");
         }
     };
@@ -69,14 +192,26 @@ export default function RegistroTrabajo() {
         if (actualizandoEstado) return;
         setActualizandoEstado(true);
         try {
-            await actualizarEstadoTrabajo(id, nuevoEstado);
+            const res = await fetch(
+                `${TRABAJO_API_URL}/trabajos/${encodeURIComponent(
+                    String(id)
+                )}/estado?estado=${encodeURIComponent(nuevoEstado)}`,
+                {
+                    method: "PUT",
+                    headers: construirHeaders(),
+                }
+            );
+
+            if (!res.ok) {
+                throw new Error(`HTTP ${res.status}`);
+            }
+
             await cargarTrabajos();
             setMensaje("Estado actualizado correctamente");
             setTimeout(() => setMensaje(""), 4000);
         } catch (error) {
             console.error(error);
             setMensaje("Error al actualizar el estado");
-
         } finally {
             setActualizandoEstado(false);
         }
@@ -94,7 +229,18 @@ export default function RegistroTrabajo() {
         if (!confirmar) return;
 
         try {
-            await eliminarTrabajoDatos(id);
+            const res = await fetch(
+                `${TRABAJO_API_URL}/trabajos/${encodeURIComponent(String(id))}`,
+                {
+                    method: "DELETE",
+                    headers: construirHeaders(),
+                }
+            );
+
+            if (!res.ok) {
+                throw new Error(`HTTP ${res.status}`);
+            }
+
             await cargarTrabajos();
             setMensaje("Orden de trabajo eliminada correctamente");
             setTimeout(() => setMensaje(""), 4000);

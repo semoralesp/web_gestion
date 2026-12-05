@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import {obtenerEmpleado as consultarEmpleado, actualizarEmpleado as guardarCambiosEmpleado} from "@/datos/empleados";
 
 type Empleado = {
   id: string;
@@ -14,44 +13,28 @@ type Empleado = {
   contrasena?: string;
 };
 
-function validarRut(rut: string) {
-  const rutLimpio = rut
-    .replace(/\./g, "")
-    .replace(/-/g, "")
-    .toUpperCase();
+const USUARIO_API_URL =
+  process.env.NEXT_PUBLIC_USUARIO_API_URL ?? "https://service-usuario.onrender.com";
 
-  if (!/^\d{7,8}[0-9K]$/.test(rutLimpio)) {
-    return false;
-  }
-
-  const cuerpo = rutLimpio.slice(0, -1);
-  const digitoIngresado = rutLimpio.slice(-1);
-
-  let suma = 0;
-  let multiplicador = 2;
-
-  for (let i = cuerpo.length - 1; i >= 0; i--) {
-    suma += Number(cuerpo[i]) * multiplicador;
-    multiplicador = multiplicador === 7 ? 2 : multiplicador + 1;
-  }
-
-  const resultado = 11 - (suma % 11);
-
-  let digitoEsperado = "";
-
-  if (resultado === 11) {
-    digitoEsperado = "0";
-  } else if (resultado === 10) {
-    digitoEsperado = "K";
-  } else {
-    digitoEsperado = String(resultado);
-  }
-
-  return digitoIngresado === digitoEsperado;
+function obtenerAuthHeader(): string | null {
+  if (typeof window === "undefined") return null;
+  return (
+    window.sessionStorage.getItem("autorizacionAdmin") ??
+    window.localStorage.getItem("autorizacionAdmin") ??
+    window.sessionStorage.getItem("autorizacionUsuario") ??
+    window.localStorage.getItem("autorizacionUsuario")
+  );
 }
 
-function normalizarRut(rut: string) {
-  return rut.replace(/\./g, "").replace(/-/g, "").toUpperCase();
+function construirHeaders(): HeadersInit {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+  };
+  const auth = obtenerAuthHeader();
+  if (auth) {
+    headers["Authorization"] = auth;
+  }
+  return headers;
 }
 
 export default function EditarEmpleado() {
@@ -70,7 +53,26 @@ export default function EditarEmpleado() {
   useEffect(() => {
     async function cargarEmpleado() {
       try {
-        const empleado: Empleado = await consultarEmpleado(id);
+        const res = await fetch(`${USUARIO_API_URL}/usuarios/${encodeURIComponent(id)}`, {
+          method: "GET",
+          headers: construirHeaders(),
+          cache: "no-store",
+        });
+
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+
+        const raw = await res.json();
+        const empleado: Empleado = {
+          id: String(raw.id ?? id),
+          rut: String(raw.rut ?? ""),
+          nombre: String(raw.nombre ?? ""),
+          apellido: String(raw.apellido ?? raw.apellidos ?? ""),
+          telefono: String(raw.telefono ?? ""),
+          correo: String(raw.correo ?? raw.email ?? ""),
+          contrasena: raw.contrasena ? String(raw.contrasena) : undefined,
+        };
 
         setRut(empleado.rut);
         setNombre(empleado.nombre);
@@ -135,13 +137,23 @@ export default function EditarEmpleado() {
 
     try {
       const empleadoActualizado = {
-      nombre: nombreLimpio,
-      apellido: apellidoLimpio,
-      telefono,
-      correo: correoLimpio,
-    };
+        nombre: nombreLimpio,
+        apellido: apellidoLimpio,
+        apellidos: apellidoLimpio,
+        telefono,
+        correo: correoLimpio,
+        email: correoLimpio,
+      };
 
-      await guardarCambiosEmpleado(id, empleadoActualizado);
+      const res = await fetch(`${USUARIO_API_URL}/usuarios/${encodeURIComponent(id)}`, {
+        method: "PUT",
+        headers: construirHeaders(),
+        body: JSON.stringify(empleadoActualizado),
+      });
+
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
 
       router.push("/empleados");
     } catch {

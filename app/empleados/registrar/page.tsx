@@ -2,10 +2,30 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import {
-  obtenerEmpleados as consultarEmpleados,
-  registrarEmpleado as guardarEmpleado,
-} from "@/datos/empleados";
+
+const USUARIO_API_URL =
+  process.env.NEXT_PUBLIC_USUARIO_API_URL ?? "https://service-usuario.onrender.com";
+
+function obtenerAuthHeader(): string | null {
+  if (typeof window === "undefined") return null;
+  return (
+    window.sessionStorage.getItem("autorizacionAdmin") ??
+    window.localStorage.getItem("autorizacionAdmin") ??
+    window.sessionStorage.getItem("autorizacionUsuario") ??
+    window.localStorage.getItem("autorizacionUsuario")
+  );
+}
+
+function construirHeaders(): HeadersInit {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+  };
+  const auth = obtenerAuthHeader();
+  if (auth) {
+    headers["Authorization"] = auth;
+  }
+  return headers;
+}
 
 function validarRut(rut: string) {
   const rutLimpio = rut
@@ -116,11 +136,22 @@ export default function RegistrarEmpleado() {
     setGuardando(true);
 
     try {
-      const empleadosExistentes = await consultarEmpleados();
+      const resLista = await fetch(`${USUARIO_API_URL}/usuarios`, {
+        method: "GET",
+        headers: construirHeaders(),
+        cache: "no-store",
+      });
+
+      if (!resLista.ok) {
+        throw new Error(`HTTP ${resLista.status}`);
+      }
+
+      const dataLista = await resLista.json();
+      const empleadosExistentes = Array.isArray(dataLista) ? dataLista : [];
 
       const existeRut = empleadosExistentes.some(
-        (empleado: { rut: string }) =>
-          normalizarRut(empleado.rut) === normalizarRut(rutLimpio)
+        (empleado: { rut?: string }) =>
+          normalizarRut(String(empleado.rut ?? "")) === normalizarRut(rutLimpio)
       );
 
       if (existeRut) {
@@ -134,12 +165,22 @@ export default function RegistrarEmpleado() {
         rut: rutLimpio,
         nombre: nombreLimpio,
         apellido: apellidoLimpio,
+        apellidos: apellidoLimpio,
         telefono,
         correo: correoLimpio,
+        email: correoLimpio,
         contrasena,
       };
 
-      await guardarEmpleado(empleado);
+      const resCrear = await fetch(`${USUARIO_API_URL}/usuarios`, {
+        method: "POST",
+        headers: construirHeaders(),
+        body: JSON.stringify(empleado),
+      });
+
+      if (!resCrear.ok) {
+        throw new Error(`HTTP ${resCrear.status}`);
+      }
 
       router.push("/empleados");
     } catch {

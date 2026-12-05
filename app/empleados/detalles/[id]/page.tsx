@@ -4,11 +4,6 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 
-import { obtenerEmpleado } from "@/datos/empleados";
-import { obtenerAsistencia } from "@/datos/asistencia";
-import { obtenerGastosAlmuerzo } from "@/datos/gastos_almuerzo";
-import { obtenerTrabajos } from "@/datos/registro_trabajo";
-
 type Empleado = {
     id: string;
     rut: string;
@@ -41,6 +36,48 @@ type Trabajo = {
     fecha: string;
 };
 
+const USUARIO_API_URL =
+    process.env.NEXT_PUBLIC_USUARIO_API_URL ?? "https://service-usuario.onrender.com";
+const HORARIO_API_URL =
+    process.env.NEXT_PUBLIC_HORARIO_API_URL ?? "https://service-horario.onrender.com";
+const ALMUERZO_API_URL =
+    process.env.NEXT_PUBLIC_ALMUERZO_API_URL ?? "https://service-almuerzo.onrender.com";
+const TRABAJO_API_URL =
+    process.env.NEXT_PUBLIC_TRABAJO_API_URL ?? "https://service-trabajo.onrender.com";
+
+function obtenerAuthHeader(): string | null {
+    if (typeof window === "undefined") return null;
+    return (
+        window.sessionStorage.getItem("autorizacionAdmin") ??
+        window.localStorage.getItem("autorizacionAdmin") ??
+        window.sessionStorage.getItem("autorizacionUsuario") ??
+        window.localStorage.getItem("autorizacionUsuario")
+    );
+}
+
+function construirHeaders(): HeadersInit {
+    const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+    };
+    const auth = obtenerAuthHeader();
+    if (auth) {
+        headers["Authorization"] = auth;
+    }
+    return headers;
+}
+
+function separarFechaHora(valor?: string | null): { fecha: string; hora: string } {
+    if (!valor) return { fecha: "-", hora: "--:--" };
+    if (valor.includes("T")) {
+        const [f, h] = valor.split("T");
+        const partes = f.split("-");
+        const fechaFormateada =
+            partes.length === 3 ? `${partes[2]}-${partes[1]}-${partes[0]}` : f;
+        return { fecha: fechaFormateada, hora: (h ?? "").slice(0, 8) };
+    }
+    return { fecha: valor, hora: "-" };
+}
+
 export default function DetallesEmpleado() {
     const { id } = useParams<{ id: string }>();
 
@@ -58,20 +95,96 @@ export default function DetallesEmpleado() {
             setMensaje("Cargando detalles...");
 
             try {
-                const [
-                    datosEmpleado,
-                    datosAsistencia,
-                    datosAlmuerzo,
-                    datosTrabajo
-                ] = await Promise.all([
-                    obtenerEmpleado(id),
-                    obtenerAsistencia(id),
-                    obtenerGastosAlmuerzo(id),
-                    obtenerTrabajos(id)
-                ]);
+                const headers = construirHeaders();
+                const queryId = `idEmpleado=${encodeURIComponent(id)}`;
+
+                const [resEmpleado, resHorarios, resAlmuerzos, resTrabajos] =
+                    await Promise.all([
+                        fetch(`${USUARIO_API_URL}/usuarios/${encodeURIComponent(id)}`, {
+                            method: "GET",
+                            headers,
+                            cache: "no-store",
+                        }),
+                        fetch(`${HORARIO_API_URL}/horarios?${queryId}`, {
+                            method: "GET",
+                            headers,
+                            cache: "no-store",
+                        }),
+                        fetch(`${ALMUERZO_API_URL}/almuerzos?${queryId}`, {
+                            method: "GET",
+                            headers,
+                            cache: "no-store",
+                        }),
+                        fetch(`${TRABAJO_API_URL}/trabajos?${queryId}`, {
+                            method: "GET",
+                            headers,
+                            cache: "no-store",
+                        }),
+                    ]);
+
+                if (!resEmpleado.ok) {
+                    throw new Error(`HTTP ${resEmpleado.status}`);
+                }
+
+                const rawEmpleado = await resEmpleado.json();
+                const datosEmpleado: Empleado = {
+                    id: String(rawEmpleado.id ?? id),
+                    rut: String(rawEmpleado.rut ?? ""),
+                    nombre: String(rawEmpleado.nombre ?? ""),
+                    apellido: String(rawEmpleado.apellido ?? rawEmpleado.apellidos ?? ""),
+                    telefono: String(rawEmpleado.telefono ?? ""),
+                    correo: String(rawEmpleado.correo ?? rawEmpleado.email ?? ""),
+                };
+
+                const rawHorarios = resHorarios.ok ? await resHorarios.json() : [];
+                const filasAsistencia: Asistencia[] = [];
+                (Array.isArray(rawHorarios) ? rawHorarios : []).forEach(
+                    (h: Record<string, unknown>) => {
+                        if (h.horaEntrada) {
+                            const { fecha, hora } = separarFechaHora(String(h.horaEntrada));
+                            filasAsistencia.push({
+                                fecha,
+                                hora,
+                                tipo: "Entrada",
+                                lugar: String(h.direccionEntrada ?? "Sin ubicación"),
+                            });
+                        }
+                        if (h.horaSalida) {
+                            const { fecha, hora } = separarFechaHora(String(h.horaSalida));
+                            filasAsistencia.push({
+                                fecha,
+                                hora,
+                                tipo: "Salida",
+                                lugar: String(h.direccionSalida ?? "Sin ubicación"),
+                            });
+                        }
+                    }
+                );
+
+                const rawAlmuerzos = resAlmuerzos.ok ? await resAlmuerzos.json() : [];
+                const datosAlmuerzo: Almuerzo[] = (
+                    Array.isArray(rawAlmuerzos) ? rawAlmuerzos : []
+                ).map((a: Record<string, unknown>, idx: number) => ({
+                    id: Number(a.id ?? idx + 1),
+                    nombre: String(a.nombreLocal ?? a.nombre ?? ""),
+                    monto: Number(a.costo ?? a.monto ?? 0),
+                    descripcion: String(a.descripcion ?? ""),
+                    fecha: String(a.fecha ?? "-"),
+                }));
+
+                const rawTrabajos = resTrabajos.ok ? await resTrabajos.json() : [];
+                const datosTrabajo: Trabajo[] = (
+                    Array.isArray(rawTrabajos) ? rawTrabajos : []
+                ).map((t: Record<string, unknown>, idx: number) => ({
+                    id: Number(t.id ?? idx + 1),
+                    nombre: String(t.nombreTrabajo ?? t.nombre ?? ""),
+                    descripcion: String(t.descripcion ?? ""),
+                    estado: String(t.estado ?? "Pendiente"),
+                    fecha: String(t.fecha ?? "-"),
+                }));
 
                 setEmpleado(datosEmpleado);
-                setAsistencias(datosAsistencia);
+                setAsistencias(filasAsistencia);
                 setAlmuerzos(datosAlmuerzo);
                 setTrabajos(datosTrabajo);
 

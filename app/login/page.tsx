@@ -9,6 +9,9 @@ type Empleado = {
   admin: boolean;
 };
 
+const LOGIN_API_URL =
+  process.env.NEXT_PUBLIC_LOGIN_API_URL ?? "https://service-login-qxe7.onrender.com";
+
 export default function Login() {
   const router = useRouter();
 
@@ -18,61 +21,66 @@ export default function Login() {
   const [ingresando, setIngresando] = useState(false);
 
   async function iniciarSesion(
-  event: React.FormEvent<HTMLFormElement>
-) {
-  event.preventDefault();
-  setMensaje("");
-  setIngresando(true);
+    event: React.FormEvent<HTMLFormElement>
+  ) {
+    event.preventDefault();
+    setMensaje("");
+    setIngresando(true);
 
-  try {
-    const respuesta = await fetch(
-      "http://localhost:8081/auth/login",
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          email: correo.trim(),
-          password: contrasena,
-        }),
+    try {
+      const correoLimpio = correo.trim();
+      const respuesta = await fetch(
+        `${LOGIN_API_URL}/auth/login`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            email: correoLimpio,
+            password: contrasena,
+          }),
+        }
+      );
+
+      if (!respuesta.ok) {
+        setMensaje("Correo electrónico o contraseña incorrectos, o error del servidor.");
+        return;
       }
-    );
 
-    if (!respuesta.ok) {
-      setMensaje("Correo electrónico o contraseña incorrectos, o error del servidor.");
-      return;
+      const empleado: Empleado = await respuesta.json();
+      const basicHeader = "Basic " + btoa(`${correoLimpio}:${contrasena}`);
+
+      sessionStorage.setItem("auth_basic", basicHeader);
+      sessionStorage.setItem("idEmpleado", String(empleado.id));
+      if (empleado.admin) {
+        sessionStorage.setItem("autorizacionAdmin", basicHeader);
+      } else {
+        sessionStorage.setItem("autorizacionUsuario", basicHeader);
+      }
+      sessionStorage.setItem(
+        "usuario_actual",
+        JSON.stringify({
+          id: empleado.id,
+          nombre: empleado.nombre,
+          correo: correoLimpio,
+          admin: empleado.admin,
+        })
+      );
+
+      if (empleado.admin) {
+        router.push("/admin");
+      } else {
+        router.push("/asistencia");
+      }
+    } catch {
+      setMensaje(
+        "No se pudo conectar con el microservicio de login."
+      );
+    } finally {
+      setIngresando(false);
     }
-
-    const empleado: Empleado = await respuesta.json();
-
-    sessionStorage.setItem(
-    "auth_basic","Basic " + btoa(`${correo.trim()}:${contrasena}`)
-);
-    sessionStorage.setItem(
-      "usuario_actual",
-      JSON.stringify({
-        id: empleado.id,
-        nombre: empleado.nombre,
-        correo: correo.trim(),
-        admin: empleado.admin,
-      })
-    );
-
-    if (empleado.admin) {
-      router.push("/admin");
-    } else {
-      router.push("/asistencia");
-    }
-
-  } catch {
-    setMensaje(
-      "No se pudo conectar con el microservicio de login."
-    );
-  } finally {
-    setIngresando(false);
   }
-}
 
   return (
     <main className="container mt-5" style={{ maxWidth: "500px" }}>
